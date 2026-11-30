@@ -35,9 +35,15 @@ def get_winner(board):
 
     flat_board = [value for row in board for value in row]
     for first, second, third in win_conditions:
-        if flat_board[first] and flat_board[first] == flat_board[second] == flat_board[third]:
-            return flat_board[first]
+        symbol = flat_board[first]
+        if symbol in ("X", "O") and symbol == flat_board[second] == flat_board[third]:
+            return symbol
     return None
+
+
+def normalize_board(board):
+    """Converte a representacao vazia do gateway para o formato da API."""
+    return [["" if value == "-" else value for value in row] for row in board]
 
 
 @app.get("/")
@@ -57,6 +63,11 @@ def update_board():
         or any(not isinstance(row, list) or len(row) != 3 for row in board)
     ):
         return jsonify(error="O tabuleiro deve ter 3 linhas e 3 colunas"), 400
+
+    board = normalize_board(board)
+
+    if any(value not in ("", "X", "O") for row in board for value in row):
+        return jsonify(error="O tabuleiro deve conter apenas '', '-' , 'X' ou 'O'"), 400
 
     previous_winner = state["winner"]
     previous_draw = state["draw"]
