@@ -8,27 +8,27 @@
 
 #define TIMEOUT_ENVIA        400  
 #define TIMEOUT_RECEBE       400
-#define BUTTON_DEBOUNCE       10
+#define BUTTON_DEBOUNCE      150
 #define LONG_CLICK_DURATION 3000
 #define BLINK_INTERVAL       350
 #define BLINK_LOOP_INTERVAL 1300
 
-#define ADDR_GATEWAY   3 //plaquina do gateway
-#define ADDR_PLAYER_1 12
-#define ADDR_PLAYER_2 26
+#define ADDR_GATEWAY  12 //plaquina do gateway
+#define ADDR_PLAYER_1 26
+#define ADDR_PLAYER_2  5
 
 // Tipos de pacote
-#define TYPE_ACK  1
-#define TYPE_ERR  2
-#define TYPE_PLAY 3
+#define TYPE_ACK      1
+#define TYPE_ERR      2
+#define TYPE_PLAY     3
+#define TYPE_POSITION 4
 
-// [tipo;origem;destino;posição;checksum]
+// [tipo;origem;destino;posição]
 #define ID_TIPO      0
 #define ID_ORIGEM    1
 #define ID_DESTINO   2
 #define ID_POSICAO   3
-#define ID_CHECKSUM  4
-#define PAYLOAD_SIZE 5
+#define PAYLOAD_SIZE 4
 
 RF24 radio(CE_PIN, CSN_PIN);
 
@@ -48,7 +48,7 @@ unsigned long tempoPressionado = 0;
 bool comandoExecutado = false;
 unsigned long ultimaMudanca = 0;
 
-int posicao = 0;
+int posicao = -1;
 int blinksRestantes = 0;
 unsigned long ultimoBlink = 0;
 
@@ -56,10 +56,6 @@ void setup() {
   // Configura A0 como entrada e ativa o resistor pull-up interno
   // Com o INPUT_PULLUP, o pino fica em HIGH (1) por padrão e vai para LOW (0) quando pressionado
   pinMode(botao, INPUT_PULLUP);
-  
-  // AJUSTAR QUANDO O CONFLITO DO LED FOR RESOLVIDO.
-  // pinMode(LED_BUILTIN, OUTPUT);
-  // digitalWrite(LED_BUILTIN, LOW);
   
   // Inicia a comunicação serial para ver o resultado no Monitor Serial
   Serial.begin(115200);
@@ -95,12 +91,16 @@ void setup() {
   radio.printPrettyDetails();  // (larger) function that prints human readable data
 }
 
-void envia(byte posicao) {
-  pacote[ID_TIPO]     = TYPE_PLAY;
+void envia(int tipo) {
+  pacote[ID_TIPO]     = tipo;
   pacote[ID_ORIGEM]   = MEU_ADDR;
   pacote[ID_DESTINO]  = ADDR_GATEWAY;
   pacote[ID_POSICAO]  = posicao;
-  pacote[ID_CHECKSUM] = 0; // reservado
+
+  if (posicao > 8) {
+    Serial.println("Selecione uma posição antes de enviar!");
+    return;
+  }
 
   while (true) {
     radio.stopListening();
@@ -128,11 +128,13 @@ void envia(byte posicao) {
 
       if (bufferRx[ID_TIPO] == TYPE_ACK) {
         Serial.println(F("Jogada confirmada!"));
+        if (tipo == TYPE_PLAY) posicao = -1;
         return;
       }
 
       if (bufferRx[ID_TIPO] == TYPE_ERR) {
         Serial.println(F("Jogada rejeitada, tente novamente!"));
+        if (tipo == TYPE_PLAY) posicao = -1;
         return;
       }
     }
@@ -142,59 +144,40 @@ void envia(byte posicao) {
   }
 }
 
-//O LED NÃO FUNCIONA AINDA PELO CONFLITO DO PINO d13 COM O RÁDIO.
 void clique() {
    unsigned long agora = millis();
   // Lê o estado atual do botão
   bool estadoAtual = digitalRead(botao);
 
+  if (estadoAnterior == LOW && !comandoExecutado && (agora - tempoPressionado >= LONG_CLICK_DURATION)) {
+    comandoExecutado = true;
+    envia(TYPE_PLAY);
+    Serial.println("Jogada enviada!");
+  }
+
    // Verifica se o botão continua pressionado
-  if (agora - ultimaMudanca >= BUTTON_DEBOUNCE && estadoAtual != estadoAnterior) {
+  if (estadoAtual != estadoAnterior && (agora - ultimaMudanca >= BUTTON_DEBOUNCE)) {
     // Atualiza o estado anterior para a próxima leitura
     estadoAnterior = estadoAtual;
     ultimaMudanca = agora;
 
     // 'LOW' (pressionado)
     if (estadoAtual == LOW) {
-      Serial.println("Botão clicado!");
-      posicao++;
-
       tempoPressionado = agora;
       comandoExecutado = false;
 
-      if (posicao > 8){
-        posicao = 0;
-      }
+    } else {
+        if(!comandoExecutado){
+          posicao++;
+          if (posicao > 8){
+            posicao = 0;
+          }
 
-      Serial.println(posicao);
-      // blinksRestantes = posicao;
-      // digitalWrite(LED_BUILTIN, LOW);
-      // ultimoBlink = agora;
+          envia(TYPE_POSITION);
+          Serial.println(posicao);
+        }
     }
   }
-
-  if (estadoAnterior == LOW && !comandoExecutado && agora - tempoPressionado >= LONG_CLICK_DURATION) {
-    Serial.println("Botão segurado detectado!");
-    comandoExecutado = true;
-    envia((byte)posicao);
-  }
-
-  /* DESCOMENTAR QUANDO O CONFLITO DO LED FOR RESOLVIDO.
-  // Pisca sem bloquear a leitura do botão
-  if (blinksRestantes > 0 && agora - ultimoBlink >= BLINK_INTERVAL) {
-    ultimoBlink = agora;
-    bool ledLigado = !digitalRead(LED_BUILTIN);
-    digitalWrite(LED_BUILTIN, ledLigado);
-    
-    if (!ledLigado) {
-      blinksRestantes--;
-    }
-  }
-
-  if (blinksRestantes <= 0 && agora - ultimoBlink >= BLINK_LOOP_INTERVAL){
-    blinksRestantes = posicao;
-  }
-  */
 }
 
 void loop() {

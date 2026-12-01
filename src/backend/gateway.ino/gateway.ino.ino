@@ -6,22 +6,22 @@
 #define CE_PIN   7
 #define CSN_PIN  8
 
-#define ADDR_GATEWAY   3
-#define ADDR_PLAYER_1  12
-#define ADDR_PLAYER_2  27
+#define ADDR_GATEWAY  12
+#define ADDR_PLAYER_1 26
+#define ADDR_PLAYER_2  5
 
 // Tipos de pacote
-#define TYPE_ACK   1
-#define TYPE_ERR   2
-#define TYPE_PLAY  3
+#define TYPE_ACK      1
+#define TYPE_ERR      2
+#define TYPE_PLAY     3
+#define TYPE_POSITION 4
 
-// [tipo;origem;destino;posição;checksum]
+// [tipo;origem;destino;posição]
 #define ID_TIPO      0
 #define ID_ORIGEM    1
 #define ID_DESTINO   2
 #define ID_POSICAO   3
-#define ID_CHECKSUM  4
-#define PAYLOAD_SIZE 5
+#define PAYLOAD_SIZE 4
 
 RF24 radio(CE_PIN, CSN_PIN);
 
@@ -82,7 +82,16 @@ void _switchTurn() {
   isPlayerOne = !isPlayerOne;
 }
 
-void _sendSerial() {
+void _sendPositionSerial(byte origem, byte pos) {
+  Serial.print(F("{type: \"POSITION\""));
+  Serial.print(F(", player: "));
+  Serial.print(origem == ADDR_PLAYER_1 ? 1 : 2);
+  Serial.print(F(", position: "));
+  Serial.print(pos);
+  Serial.println(F("}"));
+}
+
+void _sendPlaySerial() {
   Serial.print(F("{board: ["));
   for (int r = 0; r < 3; r++) {
     Serial.print(F("["));
@@ -109,7 +118,7 @@ void _sendSerial() {
 }
 
 void _sendResponse(byte tipo, byte destino, byte pos) {
-  byte payload[PAYLOAD_SIZE] = {tipo, ADDR_GATEWAY, destino, pos, 0};
+  byte payload[PAYLOAD_SIZE] = {tipo, ADDR_GATEWAY, destino, pos};
   radio.stopListening();
   radio.write(payload, PAYLOAD_SIZE);
   radio.startListening();
@@ -118,15 +127,25 @@ void _sendResponse(byte tipo, byte destino, byte pos) {
 void _sendAck(byte destino, byte pos) { _sendResponse(TYPE_ACK, destino, pos); }
 void _sendErr(byte destino, byte pos) { _sendResponse(TYPE_ERR, destino, pos); }
 
-void _handleIncomingPlay(byte* payload) {
+void _handleIncomingPosition(byte* payload) {
   byte origem  = payload[ID_ORIGEM];
   byte pos     = payload[ID_POSICAO];
 
-  if (gameOver) {
-    Serial.println(F("[ERR] Partida encerrada"));
+  if (payload[ID_DESTINO] != ADDR_GATEWAY) return;
+  if (origem != ADDR_PLAYER_1 && origem != ADDR_PLAYER_2) return;
+
+  if (pos > 8) {
     _sendErr(origem, pos);
     return;
   }
+
+  _sendAck(origem, pos);
+  _sendPositionSerial(origem, pos);
+}
+
+void _handleIncomingPlay(byte* payload) {
+  byte origem  = payload[ID_ORIGEM];
+  byte pos     = payload[ID_POSICAO];
 
   bool senderIsPlayerOne = (origem == ADDR_PLAYER_1);
 
@@ -136,6 +155,11 @@ void _handleIncomingPlay(byte* payload) {
   // jogada repetida (pode ser ACK não recebido).
   if (pos <= 8 && board[pos / 3][pos % 3] == (senderIsPlayerOne ? 'X' : 'O')) {
     _sendAck(origem, pos);
+    return;
+  }
+
+  if (gameOver) {
+    _sendErr(origem, pos);
     return;
   }
 
@@ -161,7 +185,7 @@ void _handleIncomingPlay(byte* payload) {
   } else {
     _switchTurn();
   }
-  _sendSerial();
+  _sendPlaySerial();
 }
 
 void _handleSerialReset() {
@@ -174,7 +198,7 @@ void _handleSerialReset() {
     isPlayerOne = true;
     gameOver = false;
     Serial.println(F("[RESET] Partida reiniciada"));
-    _sendSerial();
+    _sendPlaySerial();
   }
 }
 
@@ -215,5 +239,7 @@ void loop() {
   byte tipo = buf[ID_TIPO];
   if (tipo == TYPE_PLAY) {
     _handleIncomingPlay(buf);
+  } else if (tipo == TYPE_POSITION) {
+    _handleIncomingPosition(buf);
   }
 }
