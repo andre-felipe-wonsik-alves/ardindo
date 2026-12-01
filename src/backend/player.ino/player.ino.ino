@@ -15,7 +15,7 @@
 
 #define ADDR_GATEWAY   3 //plaquina do gateway
 #define ADDR_PLAYER_1 12
-#define ADDR_PLAYER_2 27
+#define ADDR_PLAYER_2 26
 
 // Tipos de pacote
 #define TYPE_ACK  1
