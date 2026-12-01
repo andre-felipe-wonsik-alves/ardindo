@@ -30,6 +30,7 @@ uint64_t address[2] = { 0x3030303030LL, 0x3030303030LL };
 bool isPlayerOne = true;
 char board[3][3];
 bool gameOver = false;
+int lastAcceptedPosition[2] = {-1, -1};
 
 byte winConditions[8][3] = {
   {0, 1, 2}, {3, 4, 5}, {6, 7, 8},
@@ -38,6 +39,8 @@ byte winConditions[8][3] = {
 };
 
 void _resetBoard() {
+  lastAcceptedPosition[0] = -1;
+  lastAcceptedPosition[1] = -1;
   for (int r = 0; r < 3; r++)
     for (int c = 0; c < 3; c++)
       board[r][c] = '-';
@@ -153,8 +156,9 @@ void _handleIncomingPlay(byte* payload) {
   if (payload[ID_DESTINO] != ADDR_GATEWAY) return;
   if (origem != ADDR_PLAYER_1 && origem != ADDR_PLAYER_2) return;
 
-  // jogada repetida (pode ser ACK não recebido).
-  if (pos <= 8 && board[pos / 3][pos % 3] == (senderIsPlayerOne ? 'X' : 'O')) {
+  byte playerIndex = senderIsPlayerOne ? 0 : 1;
+
+  if (pos == lastAcceptedPosition[playerIndex]) {
     _sendAck(origem, pos);
     return;
   }
@@ -177,6 +181,7 @@ void _handleIncomingPlay(byte* payload) {
   }
 
   _applyMove(pos);
+  lastAcceptedPosition[playerIndex] = pos;
   _sendAck(origem, pos);
   char symbol = isPlayerOne ? 'X' : 'O';
   if (_checkWinner(symbol)) {
