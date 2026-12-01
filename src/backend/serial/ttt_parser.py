@@ -10,6 +10,7 @@ def parse_message(raw: str) -> TTTRequest | None:
         normalized = _normalize(raw.strip())
         data = json.loads(normalized)
 
+        # TODO: tratar POSITION com campos position e player. PLAY usa board e isPlayerOne.
         board = data["board"]
         is_player_one = data["isPlayerOne"]
 

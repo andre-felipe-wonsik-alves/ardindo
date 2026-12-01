@@ -92,7 +92,8 @@ void _sendPositionSerial(byte origem, byte pos) {
 }
 
 void _sendPlaySerial() {
-  Serial.print(F("{board: ["));
+  Serial.print(F("{type: \"PLAY\""));
+  Serial.print(F(", board: ["));
   for (int r = 0; r < 3; r++) {
     Serial.print(F("["));
     for (int c = 0; c < 3; c++) {

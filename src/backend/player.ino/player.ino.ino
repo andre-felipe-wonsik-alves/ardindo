@@ -12,6 +12,7 @@
 #define LONG_CLICK_DURATION 3000
 #define BLINK_INTERVAL       350
 #define BLINK_LOOP_INTERVAL 1300
+#define TENTATIVAS_ENVIA      10
 
 #define ADDR_GATEWAY  12 //plaquina do gateway
 #define ADDR_PLAYER_1 26
@@ -97,12 +98,14 @@ void envia(int tipo) {
   pacote[ID_DESTINO]  = ADDR_GATEWAY;
   pacote[ID_POSICAO]  = posicao;
 
-  if (posicao > 8) {
+  unsigned int tentativasEnvio = 0;
+
+  if (posicao < 0 || posicao > 8) {
     Serial.println("Selecione uma posição antes de enviar!");
     return;
   }
 
-  while (true) {
+  while (tentativasEnvio < TENTATIVAS_ENVIA) {
     radio.stopListening();
     radio.startListening();
     delayMicroseconds(200);
@@ -140,8 +143,11 @@ void envia(int tipo) {
     }
 
     Serial.println(F("Reenviando a mesma jogada.."));
+    tentativasEnvio++;
     delay(100 + MEU_ADDR); // evita colisão.
   }
+
+  if(tentativasEnvio >= TENTATIVAS_ENVIA) Serial.println(F("Tentativas esgotadas, tente novamente!"));
 }
 
 void clique() {
@@ -152,7 +158,6 @@ void clique() {
   if (estadoAnterior == LOW && !comandoExecutado && (agora - tempoPressionado >= LONG_CLICK_DURATION)) {
     comandoExecutado = true;
     envia(TYPE_PLAY);
-    Serial.println("Jogada enviada!");
   }
 
    // Verifica se o botão continua pressionado
