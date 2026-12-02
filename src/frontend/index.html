@@ -139,17 +139,23 @@
         throw new Error(`Falha ao buscar estado: ${response.status}`);
       }
 
-      const { board, player, winner, draw, score } = await response.json();
+      const { board, player, selection, winner, draw, score } = await response.json();
       const flatBoard = board.flat();
 
       flatBoard.forEach((value, index) => {
         const cell = document.getElementById(`cell-${index}`);
         if (!cell) return;
 
-        const symbol = value === "X" || value === "O" ? value : "";
+        const boardSymbol = value === "X" || value === "O" ? value : "";
+        const previewSymbol = !boardSymbol && !winner && !draw &&
+          selection?.position === index
+          ? (selection.player === 1 ? "X" : "O")
+          : "";
+        const symbol = boardSymbol || previewSymbol;
         cell.textContent = symbol;
         cell.classList.toggle("is-x", symbol === "X");
         cell.classList.toggle("is-o", symbol === "O");
+        cell.classList.toggle("is-preview", Boolean(previewSymbol));
       });
 
       document.querySelector("#player-1").classList.toggle("active", player && !winner && !draw);
