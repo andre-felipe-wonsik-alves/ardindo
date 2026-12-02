@@ -53,6 +53,9 @@ int posicao = -1;
 int blinksRestantes = 0;
 unsigned long ultimoBlink = 0;
 
+bool radioReady = false;
+unsigned long lastRadioCheck = 0;
+
 void setup() {
   // Configura A0 como entrada e ativa o resistor pull-up interno
   // Com o INPUT_PULLUP, o pino fica em HIGH (1) por padrão e vai para LOW (0) quando pressionado
@@ -64,11 +67,26 @@ void setup() {
     //some boards need to wait to ensure access to serial over USB
   }
 
-  // initialize the transceiver on the SPI bus
-  if (!radio.begin()) {
+  if (!configureRadio()) {
    Serial.println(F("radio hardware is not responding!!"));
-   while (1) {}  // hold in infinite loop
+   return;
   }
+
+  // For debugging info
+  printf_begin();              // needed only once for printing details
+  radio.printDetails();        // (smaller) function that prints raw register values
+  radio.printPrettyDetails();  // (larger) function that prints human readable data
+}
+
+bool configureRadio() {
+  lastRadioCheck = millis();
+
+#if defined(FAILURE_HANDLING)
+  radio.failureDetected = false;
+#endif
+
+  radioReady = radio.begin();
+  if (!radioReady) return false;
 
   // because these examples are likely run with nodes in close proximity to
   // each other.
@@ -85,11 +103,28 @@ void setup() {
 
   // set the RX address of the TX node into a RX pipe
   radio.openReadingPipe(0, address[1]);  // using pipe 1
+  radio.startListening();
+  return true;
+}
 
-  // For debugging info
-  printf_begin();              // needed only once for printing details
-  radio.printDetails();        // (smaller) function that prints raw register values
-  radio.printPrettyDetails();  // (larger) function that prints human readable data
+bool serviceRadio() {
+  bool failed = false;
+
+#if defined(FAILURE_HANDLING)
+  failed = radio.failureDetected;
+#endif
+  
+  if (!failed && millis() - lastRadioCheck < 1000) return radioReady;
+  lastRadioCheck = millis();
+
+  if (!radioReady || failed || !radio.isChipConnected() || radio.getChannel() != 100 || 
+      radio.getPayloadSize() != PAYLOAD_SIZE || radio.getDataRate() != RF24_250KBPS ||
+      radio.getCRCLength() != RF24_CRC_DISABLED) {
+    Serial.println(F("Reinicializando rádio.."));
+    return configureRadio();
+  }
+
+  return true;
 }
 
 void envia(int tipo) {
@@ -106,19 +141,18 @@ void envia(int tipo) {
   }
 
   while (tentativasEnvio < TENTATIVAS_ENVIA) {
-    radio.stopListening();
-    radio.startListening();
-    delayMicroseconds(200);
-    radio.stopListening();
-
-    if (!radio.available() && !radio.testCarrier()) {
-      radio.write(pacote, PAYLOAD_SIZE);
-      Serial.println(F("Pacote enviado! Aguardando ACK..."));
+    if (!serviceRadio()) {
+      Serial.println(F("Radio indisponível"));
+      return;
     }
 
+    radio.stopListening();
+    radio.flush_rx();
+    radio.write(pacote, PAYLOAD_SIZE);
     radio.startListening();
 
     unsigned long tempo = millis();
+    Serial.println(F("Pacote enviado! Aguardando ACK..."));
     while (millis() - tempo < TIMEOUT_ENVIA) {
       if (!radio.available()) continue;
 
@@ -180,11 +214,13 @@ void clique() {
 
           envia(TYPE_POSITION);
           Serial.println(posicao);
+          Serial.flush();
         }
     }
   }
 }
 
 void loop() {
+  serviceRadio();
   clique();
 }

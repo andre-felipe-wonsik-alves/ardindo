@@ -1,3 +1,4 @@
+import sys
 import threading
 import time
 
@@ -31,9 +32,14 @@ class TTTMonitor:
             self.thread.start()
 
             print(f"[ SERIAL ] Conectado em {self.port}")
+            return True
 
-        except serial.SerialException as error:
+        except OSError as error:
+            if self.connection:
+                self.connection.close()
+            self.running = False
             print(f"[ ERRO ] {error}")
+            return False
 
     def _read_loop(self):
         """Lê continuamente as mensagens recebidas do Arduino."""

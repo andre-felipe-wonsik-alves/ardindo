@@ -32,6 +32,9 @@ char board[3][3];
 bool gameOver = false;
 int lastAcceptedPosition[2] = {-1, -1};
 
+bool radioReady = false;
+unsigned long lastRadioCheck = 0;
+
 byte winConditions[8][3] = {
   {0, 1, 2}, {3, 4, 5}, {6, 7, 8},
   {0, 3, 6}, {1, 4, 7}, {2, 5, 8},
@@ -124,6 +127,7 @@ void _sendPlaySerial() {
 void _sendResponse(byte tipo, byte destino, byte pos) {
   byte payload[PAYLOAD_SIZE] = {tipo, ADDR_GATEWAY, destino, pos};
   radio.stopListening();
+  delayMicroseconds(500);
   radio.write(payload, PAYLOAD_SIZE);
   radio.startListening();
 }
@@ -214,10 +218,21 @@ void setup() {
 
   _resetBoard();
 
-  if (!radio.begin()) {
+  if (!configureRadio()) {
     Serial.println(F("[ERROR] Radio hardware is not responding!!"));
-    while (1) {}
+    return;
   }
+}
+
+bool configureRadio() {
+  lastRadioCheck = millis();
+
+#if defined(FAILURE_HANDLING)
+  radio.failureDetected = false;
+#endif
+
+  radioReady = radio.begin();
+  if (!radioReady) return false;
 
   radio.setPALevel(RF24_PA_MAX);
   radio.setChannel(100);
@@ -232,11 +247,34 @@ void setup() {
   printf_begin();
   radio.printDetails();
   radio.printPrettyDetails();
+
+  return true;
+}
+
+bool serviceRadio() {
+  bool failed = false;
+
+#if defined(FAILURE_HANDLING)
+  failed = radio.failureDetected;
+#endif
+
+  if (!failed && millis() - lastRadioCheck < 1000) return radioReady;
+  lastRadioCheck = millis();
+
+  if (!radioReady || failed || !radio.isChipConnected() || radio.getChannel() != 100 || 
+      radio.getPayloadSize() != PAYLOAD_SIZE || radio.getDataRate() != RF24_250KBPS ||
+      radio.getCRCLength() != RF24_CRC_DISABLED) {
+    Serial.println(F("Reinicializando rádio.."));
+    return configureRadio();
+  }
+  
+  return true;
 }
 
 void loop() {
   _handleSerialReset();
 
+  if (!serviceRadio()) return;
   if (!radio.available()) return;
 
   byte buf[PAYLOAD_SIZE];
