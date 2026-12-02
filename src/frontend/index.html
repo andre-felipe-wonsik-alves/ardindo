@@ -1,69 +1,13 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Jogo da Velha</title>
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 </head>
-
-<script>
-  async function atualizarPagina() {
-    const response = await fetch("/state");
-    if (!response.ok) {
-      throw new Error(`Falha ao buscar estado: ${response.status}`);
-    }
-
-    const { board, player, winner, draw, score } = await response.json();
-
-    board.flat().forEach((value, index) => {
-      const cell = document.getElementById(`cell-${index}`);
-      if (!cell) return;
-
-      const symbol = value === "X" || value === "O" ? value : "";
-      cell.textContent = symbol;
-      cell.classList.toggle("is-x", symbol === "X");
-      cell.classList.toggle("is-o", symbol === "O");
-    });
-
-    document.querySelector("#player-1").classList.toggle("active", player);
-    document.querySelector("#player-2").classList.toggle("active", !player);
-
-    document.querySelector("#wins-player-1").textContent = score.player1;
-    document.querySelector("#wins-player-2").textContent = score.player2;
-    document.querySelector("#draws").textContent = score.draw;
-
-    if (winner) {
-      document.querySelector("#player-1-status").textContent =
-        winner === "X" ? "Vitória" : "Aguardando";
-      document.querySelector("#player-2-status").textContent =
-        winner === "O" ? "Vitória" : "Aguardando";
-    } else if (draw) {
-      document.querySelector("#player-1-status").textContent = "Empate";
-      document.querySelector("#player-2-status").textContent = "Empate";
-    } else {
-      document.querySelector("#player-1-status").textContent =
-        player ? "Sua vez" : "Aguardando";
-      document.querySelector("#player-2-status").textContent =
-        player ? "Aguardando" : "Sua vez";
-    }
-  }
-
-  async function reiniciarPartida() {
-    const response = await fetch("/reset", { method: "POST" });
-    if (!response.ok) {
-      throw new Error(`Falha ao reiniciar: ${response.status}`);
-    }
-    await atualizarPagina();
-  }
-
-  atualizarPagina().catch(console.error);
-  setInterval(() => atualizarPagina().catch(console.error), 500);
-  document.addEventListener("DOMContentLoaded", () => {
-    document.querySelector("#reset-game")
-      .addEventListener("click", () => reiniciarPartida().catch(console.error));
-  });
-</script>
 
 <body>
   <main class="app-container">
@@ -86,6 +30,8 @@
     </header>
 
     <section class="game-panel" aria-label="Partida atual">
+      <div class="winner-banner" id="winner-banner" aria-live="polite"></div>
+
       <div class="board" role="img" aria-label="Tabuleiro">
         <div class="cell" id="cell-0" data-position="0"></div>
         <div class="cell" id="cell-1" data-position="1"></div>
@@ -96,6 +42,10 @@
         <div class="cell" id="cell-6" data-position="6"></div>
         <div class="cell" id="cell-7" data-position="7"></div>
         <div class="cell" id="cell-8" data-position="8"></div>
+
+        <svg class="win-line-svg" viewBox="0 0 300 300" aria-hidden="true">
+          <line id="win-line" x1="0" y1="0" x2="0" y2="0" />
+        </svg>
       </div>
     </section>
 
@@ -139,7 +89,142 @@
         Reiniciar partida
       </button>
     </footer>
-
   </main>
+
+  <script>
+    // Combinações possíveis e suas coordenadas no grid 300x300 (centros: 50, 150, 250)
+    const COMBINACOES_VITORIA = [
+      { indices: [0, 1, 2], coords: [20, 50, 280, 50] },     // Linha 1
+      { indices: [3, 4, 5], coords: [20, 150, 280, 150] },   // Linha 2
+      { indices: [6, 7, 8], coords: [20, 250, 280, 250] },   // Linha 3
+      { indices: [0, 3, 6], coords: [50, 20, 50, 280] },     // Coluna 1
+      { indices: [1, 4, 7], coords: [150, 20, 150, 280] },   // Coluna 2
+      { indices: [2, 5, 8], coords: [250, 20, 250, 280] },   // Coluna 3
+      { indices: [0, 4, 8], coords: [25, 25, 275, 275] },    // Diagonal Principal
+      { indices: [2, 4, 6], coords: [275, 25, 25, 275] }     // Diagonal Secundária
+    ];
+
+    let vitoriaJaComemorada = false;
+
+    function encontrarLinhaVencedora(flatBoard, winner) {
+      return COMBINACOES_VITORIA.find(({ indices }) =>
+        indices.every((i) => flatBoard[i] === winner)
+      );
+    }
+
+    function dispararConfetes(winner) {
+      if (typeof confetti !== "function") return;
+      const corPrincipal = winner === "X" ? "#62e5d2" : "#a99bff";
+
+      confetti({
+        particleCount: 90,
+        spread: 75,
+        origin: { y: 0.6 },
+        colors: [corPrincipal, "#edf2ff", "#ffd166"]
+      });
+    }
+
+    function tremerTela() {
+      const container = document.querySelector(".app-container");
+      if (!container) return;
+
+      container.classList.remove("shake");
+      void container.offsetWidth;
+      container.classList.add("shake");
+    }
+
+    async function atualizarPagina() {
+      const response = await fetch("/state");
+      if (!response.ok) {
+        throw new Error(`Falha ao buscar estado: ${response.status}`);
+      }
+
+      const { board, player, selection, winner, draw, score } = await response.json();
+      const flatBoard = board.flat();
+
+      flatBoard.forEach((value, index) => {
+        const cell = document.getElementById(`cell-${index}`);
+        if (!cell) return;
+
+        const boardSymbol = value === "X" || value === "O" ? value : "";
+        const previewSymbol = !boardSymbol && !winner && !draw &&
+          selection?.position === index
+          ? (selection.player === 1 ? "X" : "O")
+          : "";
+        const symbol = boardSymbol || previewSymbol;
+        cell.textContent = symbol;
+        cell.classList.toggle("is-x", symbol === "X");
+        cell.classList.toggle("is-o", symbol === "O");
+        cell.classList.toggle("is-preview", Boolean(previewSymbol));
+      });
+
+      document.querySelector("#player-1").classList.toggle("active", player && !winner && !draw);
+      document.querySelector("#player-2").classList.toggle("active", !player && !winner && !draw);
+
+      document.querySelector("#wins-player-1").textContent = score.player1;
+      document.querySelector("#wins-player-2").textContent = score.player2;
+      document.querySelector("#draws").textContent = score.draw;
+
+      const banner = document.querySelector("#winner-banner");
+      const winLine = document.querySelector("#win-line");
+
+      if (winner) {
+        document.querySelector("#player-1-status").textContent = winner === "X" ? "Vitória" : "Aguardando";
+        document.querySelector("#player-2-status").textContent = winner === "O" ? "Vitória" : "Aguardando";
+
+        banner.textContent = `Vitória do Player ${winner}!`;
+        banner.className = `winner-banner show is-${winner.toLowerCase()}`;
+
+        const match = encontrarLinhaVencedora(flatBoard, winner);
+        if (match) {
+          const [x1, y1, x2, y2] = match.coords;
+          winLine.setAttribute("x1", x1);
+          winLine.setAttribute("y1", y1);
+          winLine.setAttribute("x2", x2);
+          winLine.setAttribute("y2", y2);
+          winLine.setAttribute("class", `visible is-${winner.toLowerCase()}`);
+        }
+
+        if (!vitoriaJaComemorada) {
+          vitoriaJaComemorada = true;
+          dispararConfetes(winner);
+          tremerTela();
+        }
+      } else if (draw) {
+        vitoriaJaComemorada = false;
+        winLine.setAttribute("class", "");
+        banner.textContent = "Empate!";
+        banner.className = "winner-banner show is-draw";
+
+        document.querySelector("#player-1-status").textContent = "Empate";
+        document.querySelector("#player-2-status").textContent = "Empate";
+      } else {
+        vitoriaJaComemorada = false;
+        winLine.setAttribute("class", "");
+        banner.className = "winner-banner";
+        banner.textContent = "";
+
+        document.querySelector("#player-1-status").textContent = player ? "Sua vez" : "Aguardando";
+        document.querySelector("#player-2-status").textContent = player ? "Aguardando" : "Sua vez";
+      }
+    }
+
+    async function reiniciarPartida() {
+      const response = await fetch("/reset", { method: "POST" });
+      if (!response.ok) {
+        throw new Error(`Falha ao reiniciar: ${response.status}`);
+      }
+      vitoriaJaComemorada = false;
+      await atualizarPagina();
+    }
+
+    atualizarPagina().catch(console.error);
+    setInterval(() => atualizarPagina().catch(console.error), 500);
+    document.addEventListener("DOMContentLoaded", () => {
+      document.querySelector("#reset-game")
+        .addEventListener("click", () => reiniciarPartida().catch(console.error));
+    });
+  </script>
 </body>
+
 </html>

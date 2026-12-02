@@ -13,6 +13,7 @@ app = Flask(
 state = {
     "board": [[""] * 3 for _ in range(3)],
     "player": True,
+    "selection": None,
     "winner": None,
     "draw": False,
     "score": {
@@ -75,6 +76,7 @@ def update_board():
     draw = winner is None and all(value for row in board for value in row)
 
     state["board"] = board
+    state["selection"] = None
     state["winner"] = winner
     state["draw"] = draw
 
@@ -101,6 +103,24 @@ def update_player():
     return jsonify(ok=True)
 
 
+@app.post("/position")
+def update_position():
+    """Armazena a posição atualmente selecionada por um dos jogadores."""
+    selection = request.get_json()
+    if not isinstance(selection, dict):
+        return jsonify(error="A seleção deve conter player e position"), 400
+
+    player = selection.get("player")
+    position = selection.get("position")
+    if type(player) is not int or player not in (1, 2):
+        return jsonify(error="player deve ser 1 ou 2"), 400
+    if type(position) is not int or not 0 <= position <= 8:
+        return jsonify(error="position deve estar entre 0 e 8"), 400
+
+    state["selection"] = {"player": player, "position": position}
+    return jsonify(ok=True)
+
+
 @app.get("/state")
 def get_state():
     """Retorna o estado atual do tabuleiro e do jogador em formato JSON."""
@@ -114,6 +134,7 @@ def reset_game():
     reset_requested = True
     state["board"] = [[""] * 3 for _ in range(3)]
     state["player"] = True
+    state["selection"] = None
     state["winner"] = None
     state["draw"] = False
     return jsonify(ok=True)

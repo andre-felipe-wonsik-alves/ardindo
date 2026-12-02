@@ -21,6 +21,7 @@ flowchart TD
     P2[Jogador 2] <-->|RF24| GW
     GW -->|Mensagem pela porta serial| SERIAL_MONITOR[Monitor Python]
     SERIAL_MONITOR -->|POST /board e /player| API[API Flask]
+    SERIAL_MONITOR -->|POST /position| API
     FRONTEND[Interface web] -->|GET /state| API
 ```
 
@@ -28,12 +29,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+    CURTO[Clique curto] --> POS[Enviar TYPE_POSITION]
+    POS --> PREVIEW[Gateway envia seleção pela serial]
+    PREVIEW --> MONITOR_POS[Monitor envia POST /position]
+    MONITOR_POS --> API_POS[API guarda player e position]
+    API_POS --> FRONTEND_POS[Frontend mostra uma prévia semitransparente]
     SELECIONA[Selecionar posição de 0 a 8] --> SEGURA[Segurar o botão por 3 segundos]
     SEGURA --> PLAY[Jogador envia TYPE_PLAY]
-    PLAY --> GW[Gateway recebe o payload de 5 bytes]
+    PLAY --> GW[Gateway recebe o payload de 4 bytes]
     GW --> ENCERRADA{Partida encerrada?}
     ENCERRADA -->|Sim| ERR_FIM[TYPE_ERR - partida encerrada]
-    ENCERRADA -->|Não| DESTINO{Destino 3 e origem 12 ou 26?}
+    ENCERRADA -->|Não| DESTINO{Destino 12 e origem 26 ou 5?}
     DESTINO -->|Não| IGNORA[Pacote ignorado]
     DESTINO -->|Sim| REPETIDA{Já existe o mesmo símbolo na posição?}
     REPETIDA -->|Sim| ACK_REPETIDO[ACK de retransmissão]
@@ -56,25 +62,26 @@ flowchart TD
     FRONTEND_REQ[Frontend] -->|GET /state| API
 ```
 
-O pacote enviado pelas placas do jogador é:
+Os pacotes enviados pelas placas do jogador têm quatro bytes:
 
 ```text
-[tipo, origem, destino, posição, checksum]
+[tipo, origem, destino, posição]
 ```
 
-Os cinco campos têm tamanho fixo de um byte cada:
+Os quatro campos têm tamanho fixo de um byte cada:
 
 | Campo | Significado |
 |---|---|
-| Tipo | `1 = ACK`, `2 = ERR`, `3 = PLAY` |
-| Origem | `12` para jogador 1 ou `26` para jogador 2 |
-| Destino | `3` para o gateway |
+| Tipo | `1 = ACK`, `2 = ERR`, `3 = PLAY`, `4 = POSITION` |
+| Origem | `26` para jogador 1 ou `5` para jogador 2 |
+| Destino | `12` para o gateway |
 | Posição | Casa selecionada, de `0` a `8` |
-| Checksum | Reservado; atualmente vale `0` |
 
 O firmware identifica o jogador pela origem. Não existe campo separado de jogador no payload.
 
-O jogador aguarda até 400 ms por um pacote válido. Se recebe `ACK`, informa confirmação; se recebe `ERR`, informa rejeição. Sem resposta válida, reenvia a mesma jogada.
+Cada clique curto envia `TYPE_POSITION`. O gateway só confirma com `ACK` e envia a seleção pela serial se for a vez daquele jogador; fora de turno, responde `ERR` e não atualiza a prévia. A API publica a seleção válida em `selection`, e o frontend mostra `X` ou `O` em transparência na casa vazia selecionada.
+
+Ao manter o botão pressionado por três segundos, o jogador envia `TYPE_PLAY`. O jogador aguarda até 400 ms por um pacote válido. Se recebe `ACK`, informa confirmação; se recebe `ERR`, informa rejeição. Sem resposta válida, o firmware tenta reenviar até 10 vezes.
 
 ### Vitória, empate e reinício
 
@@ -157,9 +164,18 @@ O monitor usa uma expressão regular para colocar aspas nas chaves e converter a
 ```text
 POST /board  -> matriz 3x3
 POST /player -> booleano
+POST /position -> {player, position}
 ```
 
 Os dois campos `winner` e `draw` produzidos pelo gateway são ignorados pelo parser. A API recalcula esses dados a partir do tabuleiro.
+
+Na seleção, o gateway envia uma linha separada:
+
+```text
+{type: "POSITION", player: 1, position: 4}
+```
+
+O parser cria uma requisição `PositionRequest`, que é enviada por `POST /position`. A API valida `player` (1 ou 2) e `position` (0 a 8), e o frontend mostra a prévia somente em uma casa vazia e enquanto não houver vitória ou empate.
 
 O Flask mantém o estado e o placar apenas na memória do processo. Reiniciar a API apaga o tabuleiro, o turno, o vencedor e o placar.
 
@@ -175,6 +191,7 @@ Ele chama `GET /state` imediatamente após carregar e repete a consulta a cada 5
 - placar do jogador 1;
 - placar do jogador 2;
 - quantidade de empates.
+- a posição selecionada, exibida como prévia do símbolo;
 
 O botão Reiniciar envia `POST /reset`. As casas não são clicáveis; todas as jogadas são enviadas pelos botões físicos das placas dos jogadores.
 

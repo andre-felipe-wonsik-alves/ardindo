@@ -138,6 +138,11 @@ void _handleIncomingPosition(byte* payload) {
   if (payload[ID_DESTINO] != ADDR_GATEWAY) return;
   if (origem != ADDR_PLAYER_1 && origem != ADDR_PLAYER_2) return;
 
+  if (gameOver || (origem == ADDR_PLAYER_1) != isPlayerOne) {
+    _sendErr(origem, pos);
+    return;
+  }
+
   if (pos > 8) {
     _sendErr(origem, pos);
     return;
