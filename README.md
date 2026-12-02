@@ -79,7 +79,7 @@ Os quatro campos têm tamanho fixo de um byte cada:
 
 O firmware identifica o jogador pela origem. Não existe campo separado de jogador no payload.
 
-Cada clique curto envia `TYPE_POSITION` e o gateway confirma a seleção com `ACK`. A seleção é enviada pela serial como um evento `POSITION` e a API a publica no estado em `selection`; o frontend usa esse valor para mostrar `X` ou `O` em transparência na casa vazia selecionada.
+Cada clique curto envia `TYPE_POSITION`. O gateway só confirma com `ACK` e envia a seleção pela serial se for a vez daquele jogador; fora de turno, responde `ERR` e não atualiza a prévia. A API publica a seleção válida em `selection`, e o frontend mostra `X` ou `O` em transparência na casa vazia selecionada.
 
 Ao manter o botão pressionado por três segundos, o jogador envia `TYPE_PLAY`. O jogador aguarda até 400 ms por um pacote válido. Se recebe `ACK`, informa confirmação; se recebe `ERR`, informa rejeição. Sem resposta válida, o firmware tenta reenviar até 10 vezes.
 
